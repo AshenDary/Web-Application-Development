@@ -4,23 +4,56 @@ import { api } from '../lib/api';
 import { EmptyState, ErrorMessage, PageHeader, Spinner } from '../components/ui';
 import { formatPeso } from '../lib/currency';
 
-const receiptCode = (id = '') => `TRX-${id.slice(-5).toUpperCase()}-BLK`;
+const receiptCode = (id) => `TRX-${id.slice(-5).toUpperCase()}-BLK`;
+
+function deliveryLabel(order) {
+  if (order.status === 'cancelled') return 'Cancelled';
+  if (!order.shipments?.length) return 'Tracking unavailable';
+  if (order.shipments.every((shipment) => shipment.status === 'delivered')) return 'Delivered';
+  if (order.shipments.every((shipment) => shipment.status === 'scheduled')) return 'Preparing';
+  return 'Shipping';
+}
 
 export default function Orders() {
-	const [data, setData] = useState(null);
-	const [error, setError] = useState('');
+  const [orders, setOrders] = useState(null);
+  const [error, setError] = useState('');
 
-	useEffect(() => {
-		let active = true;
-		api('/orders/mine').then((result) => {
-			if (active) setData({ orders: Array.isArray(result?.orders) ? result.orders : [] });
-		}).catch((requestError) => {
-			if (active) setError(requestError.message || 'Unable to load transfers.');
-		});
-		return () => { active = false; };
-	}, []);
+  useEffect(() => {
+    const request = new AbortController();
+    api('/orders/mine', { signal: request.signal })
+      .then((result) => setOrders(result.orders))
+      .catch((requestError) => {
+        if (!request.signal.aborted) setError(requestError.message || 'Unable to load orders.');
+      });
+    return () => request.abort();
+  }, []);
 
-	return <><PageHeader title="Transfers" eyebrow="Acquisition ledger"><Link className="btn-secondary" to="/orders/sample">View sample receipt</Link></PageHeader>
-		{error && <ErrorMessage>{error}</ErrorMessage>}
-		{!data && !error ? <Spinner label="Loading transfer ledger…" /> : data?.orders?.length ? <section className="card overflow-hidden"><div className="hidden grid-cols-[1fr_auto_auto_auto] gap-6 border-b border-zinc-800 px-6 py-3 font-mono text-[11px] tracking-wider text-black sm:grid"><span>TRANSACTION</span><span>DATE</span><span>VALUE</span><span>STATUS</span></div><div className="divide-y divide-zinc-800">{data.orders.map((order) => <Link key={order._id} to={`/orders/${order._id}`} className="grid gap-2 px-6 py-5 transition hover:bg-zinc-900/60 sm:grid-cols-[1fr_auto_auto_auto] sm:items-center sm:gap-6"><div><p className="font-medium text-black">{receiptCode(order._id)}</p><p className="mt-1 text-sm text-black">{Array.isArray(order.items) ? `${order.items.length} asset${order.items.length === 1 ? '' : 's'}` : 'Asset details unavailable'}</p></div><p className="font-mono text-xs text-black">{order.createdAt ? new Date(order.createdAt).toLocaleString() : 'Timestamp unavailable'}</p><p className="font-mono text-sm text-black">{formatPeso(order.total)}</p><p className="font-mono text-xs text-black">{order.status === 'completed' ? 'CLEARED' : String(order.status || 'PENDING').toUpperCase()}</p></Link>)}</div></section> : <EmptyState>NO ACTIVE TRANSFERS. AWAITING ACQUISITION.</EmptyState>}</>;
+  return (
+    <>
+      <PageHeader title="My orders"><Link className="btn-secondary" to="/orders/sample">View sample receipt</Link></PageHeader>
+      {error && <div role="alert"><ErrorMessage>{error}</ErrorMessage></div>}
+      {!orders && !error && <Spinner label="Loading orders…" />}
+      {orders?.length === 0 && <EmptyState>No orders yet.</EmptyState>}
+      {orders?.length > 0 && (
+        <ul className="card buyer-order-list" aria-label="Your orders">
+          {orders.map((order) => {
+            const receipt = `/orders/${order._id}`;
+            const reference = order.transactionId || receiptCode(order._id);
+            return (
+              <li key={order._id} className="buyer-order-row">
+                <div><strong>{reference}</strong><p>{order.createdAt ? new Date(order.createdAt).toLocaleString() : 'Timestamp unavailable'}</p></div>
+                <div><strong>{formatPeso(order.total)}</strong><p>{deliveryLabel(order)}</p></div>
+                <div className="flex flex-wrap gap-2">
+                  {order.shipments?.length > 0 && (
+                    <Link className="btn-primary" to={receipt + '#delivery-tracking'} aria-label={`Track delivery for ${reference}`}>Track delivery</Link>
+                  )}
+                  <Link className="btn-secondary" to={receipt} aria-label={`View receipt for ${reference}`}>View receipt</Link>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </>
+  );
 }

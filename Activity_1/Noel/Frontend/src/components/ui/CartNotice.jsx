@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { FolderOpen, X } from 'lucide-react';
 
-export default function CartNotice({ message, onDismiss }) {
+export default function CartNotice({ title, message, onDismiss }) {
   const dialogRef = useRef(null);
   const okRef = useRef(null);
 
@@ -18,8 +18,8 @@ export default function CartNotice({ message, onDismiss }) {
   return (
     <dialog ref={dialogRef} className="cart-notice" aria-labelledby="cart-notice-title" aria-describedby="cart-notice-message" onClose={onDismiss}>
       <header className="cart-notice-titlebar">
-        <h2 id="cart-notice-title">Cart updated</h2>
-        <button className="cart-notice-close" type="button" aria-label="Close confirmation" onClick={close}>
+        <h2 id="cart-notice-title">{title}</h2>
+        <button className="cart-notice-close" type="button" aria-label="Close cart message" onClick={close}>
           <X size={16} strokeWidth={2.5} aria-hidden="true" />
         </button>
       </header>

@@ -1,23 +1,28 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Minus, Plus, Trash2 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
-import { api } from '../lib/api';
-import { imageSrc } from '../lib/api';
+import { api, imageSrc } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
-import { useCart } from '../context/CartContext';
+import { cartLimit, useCart } from '../context/CartContext';
 import { Button, EmptyState, ErrorMessage, PageHeader } from '../components/ui';
-import { formatPeso } from '../lib/currency';
+import { AddressDetails } from '../components/ui/AddressDetails';
+import { formatPeso, toCentavos } from '../lib/currency';
 
 function CartItem({ item, disabled, onSelect, onUpdate, onRemove }) {
-  const quantityLimit = Math.min(item.stock, 20);
+  const quantityLimit = cartLimit(item);
+  const warning = !quantityLimit ? (item.unavailable ? 'Listing unavailable.' : 'Out of stock.')
+    : item.qty > quantityLimit ? `Only ${quantityLimit} available for checkout.` : '';
+  const stockMessageId = 'cart-stock-' + item._id;
 
   return (
     <li className="cart-row">
       <div className="cart-product">
-        <input type="checkbox" aria-label={`Select ${item.name}`} checked={item.selected !== false} disabled={disabled} onChange={(event) => onSelect([item._id], event.target.checked)} />
+        <button type="button" className="btn-secondary px-2" aria-label={`Select ${item.name}`} aria-pressed={item.selected !== false} aria-describedby={warning ? stockMessageId : undefined} disabled={disabled} onClick={() => onSelect([item._id], item.selected === false)}>
+          {item.selected !== false ? 'Selected' : 'Select'}
+        </button>
         <Link to={`/products/${item._id}`} className="cart-product-link">
           <img src={imageSrc(item.imageUrl)} alt="" />
-          <span><strong>{item.name}</strong><small>{item.category}</small></span>
+          <span><strong>{item.name}</strong><small>{item.category}</small>{warning && <small id={stockMessageId} className="cart-stock-warning">{warning}</small>}</span>
         </Link>
       </div>
       <div className="cart-price"><span className="cart-mobile-label">Unit price</span>{formatPeso(item.price)}</div>
@@ -29,7 +34,7 @@ function CartItem({ item, disabled, onSelect, onUpdate, onRemove }) {
           <button type="button" aria-label={`Add one ${item.name}`} disabled={disabled || item.qty >= quantityLimit} onClick={() => onUpdate(item._id, item.qty + 1)}><Plus size={15} aria-hidden="true" /></button>
         </div>
       </div>
-      <div className="cart-line-total"><span className="cart-mobile-label">Total</span>{formatPeso(item.price * item.qty)}</div>
+      <div className="cart-line-total"><span className="cart-mobile-label">Total</span>{formatPeso(toCentavos(item.price) * item.qty / 100)}</div>
       <button type="button" className="cart-remove" aria-label={`Remove ${item.name} from cart`} disabled={disabled} onClick={() => onRemove([item._id])}>
         <Trash2 size={16} aria-hidden="true" /> Remove
       </button>
@@ -39,37 +44,44 @@ function CartItem({ item, disabled, onSelect, onUpdate, onRemove }) {
 
 export default function Cart() {
   const { items, update, selectItems, removeItems, refreshStocks } = useCart();
-  const { user, loading } = useAuth();
+  const { user, updatePoints } = useAuth();
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
+  const [checkingStock, setCheckingStock] = useState(items.length > 0);
   const navigate = useNavigate();
   const selected = items.filter((item) => item.selected !== false);
   const selectedCount = selected.reduce((sum, item) => sum + item.qty, 0);
-  const subtotal = selected.reduce((sum, item) => sum + item.price * item.qty, 0);
-  const brokerageFee = Math.round(subtotal * 0.025 * 100) / 100;
-  const total = subtotal + brokerageFee;
+  const subtotal = selected.reduce((sum, item) => sum + toCentavos(item.price) * item.qty, 0);
+  const feeCentavos = Math.round(subtotal / 40);
+  const brokerageFee = feeCentavos / 100;
+  const total = (subtotal + feeCentavos) / 100;
+  const invalidSelection = selected.some((item) => item.qty > cartLimit(item));
+  const checkoutDisabled = pending || checkingStock || invalidSelection || !user.address || !selected.length;
   const allSelected = selected.length === items.length;
 
   useEffect(() => {
     const controller = new AbortController();
-    refreshStocks(controller.signal);
+    refreshStocks(controller.signal).finally(() => {
+      if (!controller.signal.aborted) setCheckingStock(false);
+    });
     return () => controller.abort();
   }, []);
 
   async function order() {
-    if (pending || !user || !selected.length) return;
+    if (checkoutDisabled) return;
     setError('');
     setPending(true);
     try {
-      await api('/orders', {
+      const { order: purchase, points } = await api('/orders', {
         method: 'POST',
-        body: JSON.stringify({ items: selected.map((item) => ({ productId: item._id, qty: item.qty })) }),
+        body: JSON.stringify({ items: selected.map((item) => ({ productId: item._id, qty: item.qty, unitPrice: toCentavos(item.price) / 100 })) }),
       });
+      updatePoints(user._id, points);
       removeItems(selected.map((item) => item._id));
-      navigate('/orders');
+      navigate(`/orders/${purchase._id}`, { replace: true });
     } catch (requestError) {
       setError(requestError.message);
-      if (requestError.message === 'One or more products are out of stock') refreshStocks();
+      if (requestError.status === 409) await refreshStocks();
     } finally {
       setPending(false);
     }
@@ -88,24 +100,28 @@ export default function Cart() {
           <ul className="card cart-items" aria-label="Products in cart">
             {items.map((item) => <CartItem key={item._id} item={item} disabled={pending} onSelect={selectItems} onUpdate={update} onRemove={removeItems} />)}
           </ul>
+          <div className="card checkout-address">
+            <div><strong>Delivery address</strong>
+              {user.address ? <AddressDetails address={user.address} /> : <p>Add an address before placing your order.</p>}
+            </div>
+            <Link className="btn-secondary" to="/account" state={{ fromCart: true }}>{user.address ? 'Change address' : 'Add address'}</Link>
+          </div>
           <section className="card cart-checkout" aria-label="Checkout summary" aria-busy={pending}>
             {error && <div role="alert"><ErrorMessage>{error}</ErrorMessage></div>}
             <div className="cart-checkout-row">
               <div className="cart-bulk-actions">
-                <label>
-                  <input type="checkbox" checked={allSelected} ref={(field) => { if (field) field.indeterminate = selected.length > 0 && !allSelected; }} disabled={pending} onChange={(event) => selectItems(items.map((item) => item._id), event.target.checked)} />
-                  Select all ({items.length})
-                </label>
+                <button type="button" className="btn-secondary" disabled={pending} onClick={() => selectItems(items.map((item) => item._id), !allSelected)}>
+                  {allSelected ? 'Clear selection' : 'Select all'} ({items.length})
+                </button>
                 <button type="button" className="cart-remove" disabled={pending || !selected.length} onClick={() => removeItems(selected.map((item) => item._id))}>Remove selected</button>
               </div>
               <div className="cart-totals" aria-live="polite">
                 <p>Total ({selectedCount} {selectedCount === 1 ? 'item' : 'items'}) <strong>{formatPeso(total)}</strong></p>
+                <p className="cart-fee">Demo checkout · no payment will be collected</p>
                 <p className="cart-fee">Brokerage fee included: {formatPeso(brokerageFee)}</p>
                 {user?.points >= 250 && <p className="cart-fee">Silent Checkout active</p>}
               </div>
-              {user || loading || !selected.length
-                ? <Button type="button" disabled={pending || loading || !selected.length} onClick={order}>{pending ? 'Placing order…' : 'Check out'}</Button>
-                : <Link className="btn-primary" to="/login" state={{ from: '/cart' }}>Log in to checkout</Link>}
+              <Button type="button" disabled={checkoutDisabled} onClick={order}>{pending ? 'Placing order…' : checkingStock ? 'Checking stock…' : 'Check out'}</Button>
             </div>
           </section>
         </>

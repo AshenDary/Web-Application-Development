@@ -4,9 +4,9 @@ import { formatPeso } from '../../lib/currency';
 import { PixelFile } from './PixelIcons';
 import { imageSrc } from '../../lib/api';
 
-export const Button = ({ children, variant = 'primary', ...props }) => <button className={variant === 'primary' ? 'btn-primary' : 'btn-secondary'} {...props}>{children}</button>;
-export const Input = (props) => <input className="control" {...props} />;
-export const Select = ({ children, ...props }) => <select className="control" {...props}>{children}</select>;
+export const Button = ({ children, variant = 'primary', className = '', ...props }) => <button className={[(variant === 'primary' ? 'btn-primary' : 'btn-secondary'), className].join(' ')} {...props}>{children}</button>;
+export const Input = ({ className = '', ...props }) => <input className={['control', className].join(' ')} {...props} />;
+export const Select = ({ children, className = '', ...props }) => <select className={['control', className].join(' ')} {...props}>{children}</select>;
 export const Badge = ({ children, tone = 'default' }) => <span className="desktop-label" data-tone={tone}>{children}</span>;
 export const PageHeader = ({ title, eyebrow, icon: Icon, children }) => <div className="desktop-page-heading"><div>{eyebrow && <p className="eyebrow mb-1">{eyebrow}</p>}<h1 className="flex items-center gap-2 text-3xl font-semibold">{Icon && <Icon size={24} aria-hidden="true" />}{title}</h1></div>{children}</div>;
 export const Spinner = ({ label = 'Loading products…' }) => <div className="py-16 text-center text-black"><span className="inline-block h-7 w-7 desktop-loader animate-spin border-2"/><p className="mt-3 text-sm">{label}</p></div>;
