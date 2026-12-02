@@ -7,7 +7,7 @@ import { workspaceTabs } from '../components/layout/workspaceTabs';
 import useWindowMotion from '../components/layout/useWindowMotion';
 import { AuthProvider, useAuth } from '../context/AuthContext';
 import { CartProvider, useCart } from '../context/CartContext';
-import { AdminRoute, ProtectedRoute, SellerRoute } from '../components/Routes';
+import AccountRoute from '../components/Routes';
 import ErrorBoundary from '../components/ErrorBoundary';
 import Marketplace from '../pages/Marketplace';
 import HotDrops from '../pages/HotDrops';
@@ -19,14 +19,10 @@ import Rewards from '../pages/Rewards';
 import Login from '../pages/Login';
 import Register from '../pages/Register';
 import Admin from '../pages/Admin';
+import Account from '../pages/Account';
+import SellerOrders from '../pages/SellerOrders';
 import SellerDashboard from '../pages/SellerDashboard';
 import SellerProductForm from '../pages/SellerProductForm';
-
-function Home() {
-  const { user, loading } = useAuth();
-  if (loading) return <Login />;
-  return user ? <Navigate to="/marketplace" replace /> : <Login />;
-}
 
 function ShopLayout() {
   const { pathname } = useLocation();
@@ -34,7 +30,7 @@ function ShopLayout() {
   const { items } = useCart();
   const [, page, detail] = pathname.split('/');
   const { title, icon } = workspaceTabs[page] ?? { title: 'STASH' };
-  const centered = ['products', 'hot-drops', 'cart', 'seller'].includes(page) || (page === 'orders' && !detail);
+  const centered = ['products', 'hot-drops', 'cart'].includes(page) || (page === 'orders' && !detail);
 
   return (
     <div className={centered ? 'shop-layout shop-layout-centered' : 'shop-layout'}>
@@ -45,7 +41,7 @@ function ShopLayout() {
           <div className="desktop-window-content"><Outlet /></div>
           <WindowStatus>
             <span><PanelsTopLeft size={14} aria-hidden="true" /> STASH / {title}</span>
-            {page !== 'cart' && (
+            {!['cart', 'seller', 'admin'].includes(page) && (
               <Link to="/cart"><ShoppingCart size={14} aria-hidden="true" /> Cart ({items.reduce((total, item) => total + item.qty, 0)})</Link>
             )}
           </WindowStatus>
@@ -55,39 +51,50 @@ function ShopLayout() {
   );
 }
 
+function BuyerShopLayout() {
+  const { user } = useAuth();
+  return <CartProvider key={user._id} buyerId={user._id}><ShopLayout /></CartProvider>;
+}
+
 export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <CartProvider>
-          <ErrorBoundary>
-            <Routes>
-              <Route path="/" element={<Home />} />
-              <Route path="/login" element={<Login />} />
-              <Route path="/register" element={<Register />} />
-              <Route element={<ShopLayout />}>
+        <ErrorBoundary>
+          <Routes>
+            <Route path="/" element={<Login />} />
+            <Route path="/login" element={<Login />} />
+            <Route path="/register" element={<Register />} />
+            <Route element={<AccountRoute role="user" />}>
+              <Route element={<BuyerShopLayout />}>
                 <Route path="/marketplace" element={<Marketplace />} />
                 <Route path="/hot-drops" element={<HotDrops />} />
                 <Route path="/products/:id" element={<ProductDetails />} />
+                <Route path="/account" element={<Account />} />
                 <Route path="/cart" element={<Cart />} />
                 <Route path="/rewards" element={<Rewards />} />
-                <Route element={<ProtectedRoute />}>
-                  <Route path="/orders" element={<Orders />} />
-                  <Route path="/orders/:id" element={<OrderReceipt />} />
-                </Route>
-                <Route element={<AdminRoute />}>
-                  <Route path="/admin/:section" element={<Admin />} />
-                </Route>
-                <Route element={<SellerRoute />}>
-                  <Route path="/seller" element={<SellerDashboard />} />
-                  <Route path="/seller/new" element={<SellerProductForm />} />
-                  <Route path="/seller/:id/edit" element={<SellerProductForm />} />
-                </Route>
+                <Route path="/orders" element={<Orders />} />
+                <Route path="/orders/:id" element={<OrderReceipt />} />
               </Route>
-              <Route path="*" element={<Navigate to="/marketplace" replace />} />
-            </Routes>
-          </ErrorBoundary>
-        </CartProvider>
+            </Route>
+            <Route element={<AccountRoute role="admin" />}>
+              <Route element={<ShopLayout />}>
+                <Route path="/admin/fulfillment" element={<SellerOrders platform />} />
+                <Route path="/admin/:section" element={<Admin />} />
+              </Route>
+            </Route>
+            <Route element={<AccountRoute role="seller" />}>
+              <Route element={<ShopLayout />}>
+                <Route path="/seller" element={<SellerDashboard />} />
+                <Route path="/seller/orders" element={<SellerOrders />} />
+                <Route path="/seller/account" element={<Account />} />
+                <Route path="/seller/new" element={<SellerProductForm />} />
+                <Route path="/seller/:id/edit" element={<SellerProductForm />} />
+              </Route>
+            </Route>
+            <Route path="*" element={<Navigate to="/marketplace" replace />} />
+          </Routes>
+        </ErrorBoundary>
       </AuthProvider>
     </BrowserRouter>
   );

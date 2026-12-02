@@ -2,7 +2,7 @@ import Product from '../models/Product.js';
 
 export async function restockProducts() {
 	const result = await Product.updateMany(
-		{ isActive: true, baseStock: { $exists: true }, $expr: { $ne: ['$stock', '$baseStock'] } },
+		{ isActive: true, autoRestock: true, baseStock: { $gt: 0 }, $expr: { $lt: ['$stock', '$baseStock'] } },
 		[{ $set: { stock: '$baseStock' } }],
 		{ updatePipeline: true },
 	);

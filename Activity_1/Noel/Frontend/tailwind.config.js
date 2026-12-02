@@ -4,10 +4,10 @@ export default {
   theme: {
     extend: {
       colors: {
-        ink: '#fcf7e8',
-        panel: '#ede5cc',
-        line: '#81786a',
-        accent: '#e7c978',
+        ink: 'var(--paper)',
+        panel: 'var(--window)',
+        line: 'var(--divider)',
+        accent: 'var(--gold)',
         zinc: {
           100: '#242539', 200: '#303148', 300: '#3e4057', 400: '#4e5064',
           500: '#56576b', 600: '#605e6d', 700: '#81786a', 800: '#bdb29c',
